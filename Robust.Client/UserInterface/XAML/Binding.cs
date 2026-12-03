@@ -54,6 +54,7 @@ public sealed partial class Binding
 
     /// <summary>
     /// Path to a property on the DataContext or named control. An empty path binds the source itself.
+    /// Leading ! operators inverts bool value. !! can be used as null-check.
     /// </summary>
     public string? Path { get; set; } = string.Empty;
 
@@ -61,6 +62,12 @@ public sealed partial class Binding
     /// Name of the control to use as the source instead of the DataContext.
     /// </summary>
     public string? ElementName { get; set; }
+
+    /// <summary>
+    /// Optional converter applied to resolved source values before assigning the target property.
+    /// Converter exceptions propagate to the caller.
+    /// </summary>
+    public IValueConverter? Converter { get; set; }
 
     /// <summary>
     /// Contention-based method for providing value for a binding target property.
@@ -107,7 +114,7 @@ public sealed partial class Binding
                         ?? throw new InvalidOperationException("An ElementName binding requires a XAML name scope.");
         }
 
-        var expression = new BindingExpression(target, targetProperty, Path, ElementName, nameScope);
+        var expression = new BindingExpression(target, targetProperty, Path, ElementName, nameScope, Converter);
         var resolved = expression.TryAttach(out var initialValue);
         // hook on data context change, even if it is currently null
         Expressions.GetOrCreateValue(target)

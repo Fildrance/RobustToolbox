@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Robust.Client.UserInterface;
@@ -23,11 +24,13 @@ public sealed partial class Binding
 
         private readonly WeakReference<Control> _target;
         private readonly PropertyInfo _targetProperty;
+        private readonly IValueConverter? _converter;
         private readonly bool _bindsDataContext;
         private readonly string? _elementName;
         private NameScope? _nameScope;
         private Control? _elementSource;
         private readonly string[] _path;
+        private readonly int _negationCount;
         private readonly WeakPropertyChangedHandler?[] _subscriptions;
         private readonly WeakDataContextChangedHandler _dataContextChangedHandler;
         private WeakNameScopeCompletedHandler? _nameScopeCompletedHandler;
@@ -53,17 +56,37 @@ public sealed partial class Binding
         /// The name scope containing the explicit source, if specified.
         /// Works in pair with <paramref cref="elementName"/>.
         /// </param>
-        public BindingExpression(Control target, PropertyInfo targetProperty, string? path, string? elementName, NameScope? nameScope)
+        /// <param name="converter"> Optional converter for resolved source values. </param>
+        public BindingExpression(
+            Control target,
+            PropertyInfo targetProperty,
+            string? path,
+            string? elementName,
+            NameScope? nameScope,
+            IValueConverter? converter
+        )
         {
             if ((elementName == null) != (nameScope == null))
                 throw new ArgumentException("ElementName and name scope must either both be provided or both be null.");
 
             _target = new WeakReference<Control>(target);
             _targetProperty = targetProperty;
+            _converter = converter;
             _elementName = elementName;
             _nameScope = nameScope;
             _bindsDataContext = targetProperty.DeclaringType == typeof(Control)
                                 && targetProperty.Name == nameof(Control.DataContext);
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                while (_negationCount < path.Length && path[_negationCount] == '!')
+                {
+                    _negationCount++;
+                }
+
+                if (_negationCount > 0)
+                    path = path.Substring(_negationCount);
+            }
+
             const char pathSeparator = '.';
             _path = string.IsNullOrWhiteSpace(path)
                 ? []
@@ -257,8 +280,16 @@ public sealed partial class Binding
             INotifyPropertyChanged? changedSource = null
         )
         {
+            var evenNegation = _negationCount > 0 && _negationCount % 2 == 0;
             var contextControl = _bindsDataContext ? target.Parent : target;
             value = changedSource ?? (_elementName != null ? _elementSource : contextControl?.DataContext);
+            if ((_converter != null || _negationCount > 0) && _elementName == null && changedSource == null
+                && !(contextControl?.HasDataContext ?? false))
+            {
+                ClearSubscriptions();
+                return false;
+            }
+
             // iterate over the remaining path segments, subscribing to property changes along the way
             for (var index = startIndex; index < _path.Length; index++)
             {
@@ -267,6 +298,10 @@ public sealed partial class Binding
                 {
                     // No source object is available for this segment or the remaining segments.
                     ClearSubscriptionsFrom(index);
+                    // consider even negation as null-check - so null IS our resulting value, but we have to properly 'cook' it.
+                    if (evenNegation)
+                        break;
+
                     var sourcePropertyType = _targetProperty.PropertyType;
                     return !sourcePropertyType.IsValueType || Nullable.GetUnderlyingType(sourcePropertyType) != null;
                 }
@@ -305,7 +340,24 @@ public sealed partial class Binding
                 }
             }
 
+            // if we have negations in path - use converter
+            if (_negationCount > 0)
+            {
+                // cooking even negations properly
+                if (evenNegation && value is not IConvertible)
+                    value = value != null;
+                else
+                {
+                    // 0 / 1 and "true" / "false" gets transformed too!
+                    var boolean = Convert.ToBoolean(value, CultureInfo.InvariantCulture);
+                    value = evenNegation ? boolean : !boolean;
+                }
+            }
+
             var targetType = _targetProperty.PropertyType;
+            if (_converter != null)
+                value = _converter.Convert(value, targetType);
+
             var nullableTargetType = Nullable.GetUnderlyingType(targetType);
             if (value == null)
             {

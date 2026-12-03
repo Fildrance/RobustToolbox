@@ -10,11 +10,19 @@ namespace Robust.Client.IntegrationTests.UserInterface;
 [GenerateTypedNameReferences]
 public sealed partial class BindingInheritanceTestControl : Control
 {
+    public static FuncValueConverter<bool, string> BusyText { get; } = new(busy => busy ? "busy" : "idle");
+
     public string RootText
     {
         get;
         set => SetField(ref field, value);
     } = "root";
+
+    public bool IsBusy
+    {
+        get;
+        set => SetField(ref field, value);
+    }
 
     public BindingNestedSource Nested
     {

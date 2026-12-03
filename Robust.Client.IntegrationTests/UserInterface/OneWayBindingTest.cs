@@ -589,6 +589,354 @@ public sealed class OneWayBindingTest : RobustUnitTest
     }
 
     [Test]
+    public void Binding_ConverterWithSourceChanges_ConvertsInitialAndUpdatedValues()
+    {
+        var source = new TestNumberViewModel(5);
+        var root = new Control { DataContext = source };
+        var target = new Label();
+        root.AddChild(target);
+
+        target.Text = (string?) new Binding(nameof(TestNumberViewModel.Value))
+            { Converter = new NumberToTextConverter() }
+            .ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        Assert.That(target.Text, Is.EqualTo("5"));
+
+        source.Value = 12;
+        Assert.That(target.Text, Is.EqualTo("12"));
+        root.DataContext = new TestNumberViewModel(27);
+        Assert.That(target.Text, Is.EqualTo("27"));
+    }
+
+    [Test]
+    public void Binding_FuncValueConverter_ConvertsInitialValueAndUpdates()
+    {
+        var source = new TestNumberViewModel(5);
+        var root = new Control { DataContext = source };
+        var target = new Label();
+        root.AddChild(target);
+
+        var converter = new FuncValueConverter<int, string>(number => $"Value: {number}");
+        target.Text = (string?) new Binding(nameof(TestNumberViewModel.Value)) { Converter = converter }
+            .ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        Assert.That(target.Text, Is.EqualTo("Value: 5"));
+        source.Value = 12;
+        Assert.That(target.Text, Is.EqualTo("Value: 12"));
+    }
+
+    [Test]
+    public void CompiledXaml_FuncValueConverter_ConvertsNamedSourceChanges()
+    {
+        var root = new BindingInheritanceTestControl();
+        var label = root.FindControl<Label>("BusyLabel");
+
+        Assert.That(label.Text, Is.EqualTo("idle"));
+        root.IsBusy = true;
+        Assert.That(label.Text, Is.EqualTo("busy"));
+    }
+
+    [Test]
+    public void Binding_ConverterWithMissingThenNullDataContext_ConvertsOnlyExplicitNull()
+    {
+        var root = new Control();
+        var target = new Label { Text = "unchanged" };
+        root.AddChild(target);
+
+        target.Text = (string?) new Binding { Converter = new NumberToTextConverter() }
+            .ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        Assert.That(target.Text, Is.EqualTo("unchanged"));
+
+        root.DataContext = null;
+        Assert.That(target.Text, Is.EqualTo("null"));
+        root.DataContext = 5;
+        Assert.That(target.Text, Is.EqualTo("5"));
+    }
+
+    [Test]
+    public void Binding_ConverterWithClearedDataContext_UnsubscribesAndTracksReplacement()
+    {
+        var source = new TestNumberViewModel(5);
+        var root = new Control { DataContext = source };
+        var target = new Label();
+        root.AddChild(target);
+
+        target.Text = (string?) new Binding(nameof(TestNumberViewModel.Value)) { Converter = new NumberToTextConverter() }
+            .ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        root.ClearDataContext();
+        Assert.That(source.SubscriptionRemoves, Is.EqualTo(1));
+        source.Value = 12;
+        Assert.That(target.Text, Is.EqualTo("5"));
+
+        root.DataContext = new TestNumberViewModel(27);
+        Assert.That(target.Text, Is.EqualTo("27"));
+    }
+
+    [Test]
+    public void Binding_ConverterWithNullLeaf_ConvertsNull()
+    {
+        var source = new NullableTextParentViewModel(null);
+        var root = new Control { DataContext = source };
+        var target = new Label();
+        root.AddChild(target);
+
+        target.Text = (string?) new Binding(nameof(NullableTextParentViewModel.Child)) { Converter = new NumberToTextConverter() }
+            .ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        Assert.That(target.Text, Is.EqualTo("null"));
+
+        source.Child = new TestViewModel("child");
+        Assert.That(target.Text, Is.Not.EqualTo("null"));
+        source.Child = null;
+        Assert.That(target.Text, Is.EqualTo("null"));
+    }
+
+    [Test]
+    public void Binding_BooleanConverterWithInvalidValue_PropagatesError()
+    {
+        var root = new Control { DataContext = "not a boolean" };
+        var target = new TestBindingControl();
+        root.AddChild(target);
+
+        Assert.That(
+            () => new Binding { Converter = BoolConverters.Not }
+                .ProvideValue(new StubServiceProvider(root, target, nameof(TestBindingControl.Value))),
+            Throws.ArgumentException.With.Message.Contains("requires a boolean"));
+    }
+
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    [TestCase(0, true)]
+    [TestCase(2, false)]
+    [TestCase("true", false)]
+    [TestCase(null, true)]
+    public void Binding_NegatedSource_ConvertsToBooleanAndNegates(object? source, bool expected)
+    {
+        var root = new Control { DataContext = source };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        target.Value = new Binding("!")
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        Assert.That(target.Value, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void Binding_DoubleNegatedSource_ConvertsToBooleanWithoutInverting()
+    {
+        var root = new Control { DataContext = 2 };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        target.Value = new Binding("!!")
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        Assert.That(target.Value, Is.EqualTo(true));
+        root.DataContext = 0;
+        Assert.That(target.Value, Is.EqualTo(false));
+    }
+
+    [TestCase("!!")]
+    [TestCase("!!!!")]
+    public void Binding_EvenNegationsWithObjectOrNull_ReturnsWhetherValueExists(string path)
+    {
+        var root = new Control { DataContext = new object() };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        target.Value = new Binding(path)
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        Assert.That(target.Value, Is.EqualTo(true));
+        root.DataContext = null;
+        Assert.That(target.Value, Is.EqualTo(false));
+        root.DataContext = false;
+        Assert.That(target.Value, Is.EqualTo(false));
+        root.DataContext = 3;
+        Assert.That(target.Value, Is.EqualTo(true));
+    }
+
+    [Test]
+    public void Binding_EvenNegationsWithNullIntermediate_UpdatesAndAppliesConverter()
+    {
+        var source = new NullableTextParentViewModel(null);
+        var root = new Control { DataContext = source };
+        var target = new Label();
+        root.AddChild(target);
+
+        target.Text = (string?) new Binding($"!!{nameof(NullableTextParentViewModel.Child)}.{nameof(TestViewModel.Text)}")
+        {
+            Converter = new NumberToTextConverter()
+        }.ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        Assert.That(target.Text, Is.EqualTo("False"));
+
+        var child = new TestViewModel("true");
+        source.Child = child;
+        Assert.That(target.Text, Is.EqualTo("True"));
+        source.Child = null;
+        Assert.That(target.Text, Is.EqualTo("False"));
+        child.Text = "false";
+        Assert.That(target.Text, Is.EqualTo("False"));
+    }
+
+    [Test]
+    public void Binding_EvenNegationsWithInvalidConvertibleValue_PropagatesError()
+    {
+        var root = new Control { DataContext = "not a boolean" };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        Assert.That(
+            () => new Binding("!!").ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value))),
+            Throws.TypeOf<FormatException>());
+    }
+
+    [Test]
+    public void Binding_NegatedNestedPath_TracksChangesAndReplacement()
+    {
+        var child = new TestNumberViewModel(0);
+        var source = new TestParentViewModel(child);
+        var root = new Control { DataContext = source };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        target.Value = new Binding($"!{nameof(TestParentViewModel.Child)}.{nameof(TestNumberViewModel.Value)}")
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        Assert.That(target.Value, Is.EqualTo(true));
+
+        child.Value = 2;
+        Assert.That(target.Value, Is.EqualTo(false));
+        source.Child = new TestNumberViewModel(0);
+        Assert.That(target.Value, Is.EqualTo(true));
+        child.Value = 1;
+        Assert.That(target.Value, Is.EqualTo(true));
+    }
+
+    [Test]
+    public void Binding_NegatedPathWithConverter_ConvertsAfterNegation()
+    {
+        var root = new Control { DataContext = new TestNumberViewModel(0) };
+        var target = new Label();
+        root.AddChild(target);
+
+        target.Text = (string?) new Binding($"!{nameof(TestNumberViewModel.Value)}") { Converter = new NumberToTextConverter() }
+            .ProvideValue(new StubServiceProvider(root, target, nameof(Label.Text)));
+        Assert.That(target.Text, Is.EqualTo("True"));
+        ((TestNumberViewModel) root.DataContext!).Value = 2;
+        Assert.That(target.Text, Is.EqualTo("False"));
+    }
+
+    [Test]
+    public void Binding_NegatedSourceWithInvalidValue_PropagatesConversionError()
+    {
+        var root = new Control { DataContext = "not a boolean" };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        Assert.That(
+            () => new Binding("!").ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value))),
+            Throws.TypeOf<FormatException>());
+    }
+
+    [Test]
+    public void Binding_NegatedSourceWithInvalidUpdate_RecoversWhenSourceBecomesValid()
+    {
+        var root = new Control { DataContext = false };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        target.Value = new Binding("!")
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        Assert.That(() => root.DataContext = "invalid", Throws.TypeOf<FormatException>());
+        Assert.That(target.Value, Is.EqualTo(true));
+        root.DataContext = true;
+        Assert.That(target.Value, Is.EqualTo(false));
+    }
+
+    [Test]
+    public void Binding_NegatedSourceWithMissingDataContext_WaitsForExplicitContext()
+    {
+        var root = new Control();
+        var target = new TestWithElementNameControl { Value = "unchanged" };
+        root.AddChild(target);
+
+        target.Value = new Binding("!")
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        Assert.That(target.Value, Is.EqualTo("unchanged"));
+        root.DataContext = null;
+        Assert.That(target.Value, Is.EqualTo(true));
+        root.ClearDataContext();
+        Assert.That(target.Value, Is.EqualTo(true));
+    }
+
+    [Test]
+    public void Binding_NegatedPathWithClearedDataContext_UnsubscribesAndTracksReplacement()
+    {
+        var source = new TestNumberViewModel(0);
+        var root = new Control { DataContext = source };
+        var target = new TestWithElementNameControl();
+        root.AddChild(target);
+
+        target.Value = new Binding($"!{nameof(TestNumberViewModel.Value)}")
+            .ProvideValue(new StubServiceProvider(root, target, nameof(TestWithElementNameControl.Value)));
+        root.ClearDataContext();
+        Assert.That(source.SubscriptionRemoves, Is.EqualTo(1));
+        source.Value = 2;
+        Assert.That(target.Value, Is.EqualTo(true));
+        root.DataContext = new TestNumberViewModel(2);
+        Assert.That(target.Value, Is.EqualTo(false));
+    }
+
+    [Test]
+    public void CompiledXaml_NegatedPaths_TrackDataContextAndNamedSource()
+    {
+        var root = new BindingInheritanceTestControl();
+        var single = root.FindControl<Label>("NegatedContextLabel");
+        var doubleNegated = root.FindControl<Label>("DoubleNegatedContextLabel");
+        var hasChild = root.FindControl<Label>("HasChildLabel");
+        var named = root.FindControl<Label>("NegatedNamedLabel");
+        var source = new TestTextParentViewModel("text", new TestViewModel("child"));
+
+        Assert.That(named.Visible, Is.True);
+        root.IsBusy = true;
+        Assert.That(named.Visible, Is.False);
+
+        root.DataContext = source;
+        Assert.That(single.Visible, Is.True);
+        Assert.That(doubleNegated.Visible, Is.False);
+        Assert.That(hasChild.Visible, Is.True);
+        source.IsEnabled = true;
+        Assert.That(single.Visible, Is.False);
+        Assert.That(doubleNegated.Visible, Is.True);
+        root.DataContext = new TestTextParentViewModel("new", new TestViewModel("child"));
+        Assert.That(single.Visible, Is.True);
+        Assert.That(doubleNegated.Visible, Is.False);
+    }
+
+    [Test]
+    public void CompiledXaml_BooleanConverterWithNamedSource_InvertsInitialAndUpdatedValues()
+    {
+        var root = new BindingInheritanceTestControl();
+        var label = root.FindControl<Label>("InvertedLabel");
+
+        Assert.That(label.Visible, Is.True);
+        root.IsBusy = true;
+        Assert.That(label.Visible, Is.False);
+        root.IsBusy = false;
+        Assert.That(label.Visible, Is.True);
+    }
+
+    [Test]
+    public void CompiledXaml_BooleanConverterWithDataContext_InvertsUpdatesAndReplacement()
+    {
+        var root = new BindingInheritanceTestControl();
+        var label = root.FindControl<Label>("InvertedContextLabel");
+        var source = new TestTextParentViewModel("text", new TestViewModel("child"));
+
+        root.DataContext = source;
+        Assert.That(label.Visible, Is.True);
+        source.IsEnabled = true;
+        Assert.That(label.Visible, Is.False);
+        root.DataContext = new TestTextParentViewModel("other", new TestViewModel("child"));
+        Assert.That(label.Visible, Is.True);
+    }
+
+    [Test]
     public void CompiledXaml_InheritedAndNestedDataContexts_UpdateBoundControls()
     {
         var root = new BindingInheritanceTestControl();
@@ -650,6 +998,15 @@ public sealed class OneWayBindingTest : RobustUnitTest
     }
 
     #region data models, stubs and controls for tests
+
+    private sealed class NumberToTextConverter : IValueConverter
+    {
+        public object Convert(object? value, Type targetType)
+        {
+            Assert.That(targetType, Is.EqualTo(typeof(string)));
+            return value?.ToString() ?? "null";
+        }
+    }
 
     private sealed class StubServiceProvider(Control root, Control target, string targetProperty, NameScope? scope = null)
         : IServiceProvider, ITestRootObjectProvider, ITestProvideValueTarget, IXamlNameScopeProvider
@@ -871,6 +1228,12 @@ public sealed class OneWayBindingTest : RobustUnitTest
     private sealed class TestTextParentViewModel(string text, TestViewModel child) : NotifyOnPropertyChangedBase
     {
         public string Text { get; } = text;
+
+        public bool IsEnabled
+        {
+            get;
+            set => SetField(ref field, value);
+        }
 
         public TestViewModel Child
         {

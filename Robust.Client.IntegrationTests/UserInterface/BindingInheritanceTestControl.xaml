@@ -1,6 +1,7 @@
-<userInterface:BindingInheritanceTestControl xmlns="https://spacestation14.io"
+<ui:BindingInheritanceTestControl xmlns="https://spacestation14.io"
                                xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                               xmlns:userInterface="clr-namespace:Robust.Client.IntegrationTests.UserInterface"
+                               xmlns:ui="clr-namespace:Robust.Client.IntegrationTests.UserInterface"
+                               xmlns:binding="clr-namespace:Robust.Client.UserInterface.XAML;assembly=Robust.Client"
                                Name="BindingRoot"
                                x:Class="Robust.Client.IntegrationTests.UserInterface.BindingInheritanceTestControl">
     <BoxContainer>
@@ -14,5 +15,12 @@
         <Label Name="RootLabel" Text="{Binding RootText, ElementName=BindingRoot}" />
         <Label Name="NestedLabel" Text="{Binding Nested.Text, ElementName=BindingRoot}" />
         <Label Name="RootContextLabel" Text="{Binding DataContext.Text, ElementName=BindingRoot}" />
+        <Label Name="InvertedLabel" Visible="{Binding IsBusy, ElementName=BindingRoot, Converter={x:Static binding:BoolConverters.Not}}" />
+        <Label Name="InvertedContextLabel" Visible="{Binding IsEnabled, Converter={x:Static binding:BoolConverters.Not}}" />
+        <Label Name="NegatedContextLabel" Visible="{Binding !IsEnabled}" />
+        <Label Name="DoubleNegatedContextLabel" Visible="{Binding !!IsEnabled}" />
+        <Label Name="HasChildLabel" Visible="{Binding !!Child}" />
+        <Label Name="NegatedNamedLabel" Visible="{Binding !IsBusy, ElementName=BindingRoot}" />
+        <Label Name="BusyLabel" Text="{Binding IsBusy, ElementName=BindingRoot, Converter={x:Static ui:BindingInheritanceTestControl.BusyText}}" />
     </BoxContainer>
-</userInterface:BindingInheritanceTestControl>
+</ui:BindingInheritanceTestControl>
