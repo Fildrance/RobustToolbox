@@ -964,15 +964,6 @@ public sealed class OneWayBindingTest : RobustUnitTest
 
     #region data models, stubs and controls for tests
 
-    private sealed class NumberToTextConverter : IValueConverter
-    {
-        public object Convert(object? value, Type targetType)
-        {
-            Assert.That(targetType, Is.EqualTo(typeof(string)));
-            return value?.ToString() ?? "null";
-        }
-    }
-
     private sealed class StubServiceProvider(Control root, Control target, string targetProperty, NameScope? scope = null)
         : IServiceProvider, ITestRootObjectProvider, ITestProvideValueTarget, IXamlNameScopeProvider
     {
@@ -1209,6 +1200,15 @@ public sealed class OneWayBindingTest : RobustUnitTest
                 OnPropertyChanged();
             }
         } = child;
+    }
+
+    private sealed class NumberToTextConverter : IValueConverter
+    {
+        public object Convert(object? value, Type targetType)
+        {
+            Assert.That(targetType, Is.EqualTo(typeof(string)));
+            return value?.ToString() ?? "null";
+        }
     }
 
     #endregion
