@@ -67,6 +67,11 @@ namespace Robust.Shared.ContentPack
             return false;
         }
 
+        public virtual bool IsContentMemberAccessAllowed(MemberInfo member)
+        {
+            return true;
+        }
+
         public void BroadcastRunLevel(ModRunLevel level)
         {
             foreach (var mod in Mods)

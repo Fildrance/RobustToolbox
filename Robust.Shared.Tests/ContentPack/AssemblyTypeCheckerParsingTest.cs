@@ -1,7 +1,10 @@
 ﻿using System.Collections.Immutable;
 using System.Reflection.Metadata;
+using Moq;
 using NUnit.Framework;
 using Pidgin;
+using Robust.Shared.ContentPack;
+using Robust.Shared.Log;
 using static Robust.Shared.ContentPack.AssemblyTypeChecker;
 
 namespace Robust.Shared.Tests.ContentPack
@@ -69,6 +72,28 @@ namespace Robust.Shared.Tests.ContentPack
                         new MTypeParsed("System.Collections.Generic.IEnumerable`1"),
                         new MType[] {new MTypeGenericMethodPlaceHolder(0)}.ToImmutableArray())
                 }));
+        }
+
+        [Test]
+        public void RuntimeWhitelist_AllowsExactMethodAndFieldEntries()
+        {
+            var checker = new AssemblyTypeChecker(null!, new Mock<ISawmill>().Object);
+
+            Assert.Multiple(() =>
+            {
+                Assert.That(checker.IsMemberAccessAllowed(typeof(string).GetProperty(nameof(string.Length))!.GetMethod!),
+                    Is.True);
+                Assert.That(checker.IsMemberAccessAllowed(typeof(string).GetField(nameof(string.Empty))!), Is.True);
+            });
+        }
+
+        [Test]
+        public void RuntimeWhitelist_DeniesMissingMemberEntry()
+        {
+            var checker = new AssemblyTypeChecker(null!, new Mock<ISawmill>().Object);
+            var readLine = typeof(System.Console).GetMethod(nameof(System.Console.ReadLine))!;
+
+            Assert.That(checker.IsMemberAccessAllowed(readLine), Is.False);
         }
     }
 }

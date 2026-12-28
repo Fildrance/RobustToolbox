@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -36,6 +36,7 @@ namespace Robust.Shared.ContentPack
 
         private readonly List<string> _engineModuleDirectories = new();
         private readonly List<ExtraModuleLoad> _extraModuleLoads = new();
+        private AssemblyTypeChecker? _runtimeTypeChecker;
 
         public event ExtraModuleLoad ExtraModuleLoaders
         {
@@ -63,6 +64,20 @@ namespace Robust.Shared.ContentPack
         {
             _sandboxingEnabled = sandboxing;
             Sawmill.Debug("{0} sandboxing", sandboxing ? "ENABLING" : "DISABLING");
+        }
+
+        /// <inheritdoc/>
+        public override bool IsContentMemberAccessAllowed(MemberInfo member)
+        {
+            var checker = _runtimeTypeChecker;
+            if (!_sandboxingEnabled || member.DeclaringType == null || checker == null)
+                return tr;
+
+            if (IsContentAssembly(member.Module.Assembly))
+                return true;
+
+
+            return checker.IsMemberAccessAllowed(member);
         }
 
         public Func<string, Stream?>? VerifierExtraLoadHandler { get; set; }

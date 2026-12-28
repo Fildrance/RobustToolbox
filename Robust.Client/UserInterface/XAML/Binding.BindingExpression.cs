@@ -5,6 +5,8 @@ using System.Reflection;
 using System.Runtime.ExceptionServices;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.XAML;
+using Robust.Shared;
+using Robust.Shared.ContentPack;
 
 #pragma warning disable IDE0130
 namespace Avalonia.Data;
@@ -22,6 +24,7 @@ public sealed partial class Binding
         private const int MaxResolutionDepth = 20;
 
         private readonly WeakReference<Control> _target;
+        private readonly IModLoaderInternal _modLoader;
         private readonly PropertyInfo _targetProperty;
         private readonly bool _bindsDataContext;
         private readonly string? _elementName;
@@ -40,6 +43,7 @@ public sealed partial class Binding
         private int _currentResolutionDepth;
 
         /// <summary> C-tor. </summary>
+        /// <param name="modLoader">  </param>
         /// <param name="target"> Target control - the one whos property should be bound. </param>
         /// <param name="targetProperty"> Property to be bound. </param>
         /// <param name="path">
@@ -53,11 +57,18 @@ public sealed partial class Binding
         /// The name scope containing the explicit source, if specified.
         /// Works in pair with <paramref cref="elementName"/>.
         /// </param>
-        public BindingExpression(Control target, PropertyInfo targetProperty, string? path, string? elementName, NameScope? nameScope)
+        public BindingExpression(
+            IModLoaderInternal modLoader,
+            Control target,
+            PropertyInfo targetProperty,
+            string? path,
+            string? elementName,
+            NameScope? nameScope)
         {
             if ((elementName == null) != (nameScope == null))
                 throw new ArgumentException("ElementName and name scope must either both be provided or both be null.");
 
+            _modLoader = modLoader;
             _target = new WeakReference<Control>(target);
             _targetProperty = targetProperty;
             _elementName = elementName;
@@ -329,8 +340,37 @@ public sealed partial class Binding
 
             if (sourceProperty == null)
             {
-                value = sourceField!.GetValue(source);
+                var field = sourceField!;
+                try
+                {
+                    EnsureMemberAccessAllowed(_modLoader, field, "binding source field");
+                }
+                catch (SandboxArgumentException)
+                {
+                    ClearSubscriptions();
+                    throw;
+                }
+
+                value = field.GetValue(source);
                 return true;
+            }
+
+            var getter = sourceProperty.GetGetMethod();
+            if (getter == null)
+            {
+                ClearSubscriptionsFrom(index);
+                Debug.Fail($"Binding path segment '{segment}' on {sourceType.FullName} has no public getter.");
+                return false;
+            }
+
+            try
+            {
+                EnsureMemberAccessAllowed(_modLoader, getter, "binding source getter");
+            }
+            catch (SandboxArgumentException)
+            {
+                ClearSubscriptions();
+                throw;
             }
 
             try

@@ -97,6 +97,11 @@ public sealed partial class Binding
             );
         }
 
+        var modLoader = GetModLoader();
+        EnsureMemberAccessAllowed(modLoader, targetProperty.SetMethod!, "binding target setter");
+        if (targetProperty.GetGetMethod() is { } getter)
+            EnsureMemberAccessAllowed(modLoader, getter, "binding fallback getter");
+
         // in case we got ElementName set - we need to get named control from the name scope
         NameScope? nameScope = null;
         if (ElementName != null)
@@ -110,7 +115,7 @@ public sealed partial class Binding
                         ?? throw new InvalidOperationException("An ElementName binding requires a XAML name scope.");
         }
 
-        var expression = new BindingExpression(target, targetProperty, Path, ElementName, nameScope);
+        var expression = new BindingExpression(modLoader, target, targetProperty, Path, ElementName, nameScope);
         var resolved = expression.TryAttach(out var initialValue);
         // hook on data context change, even if it is currently null
         Expressions.GetOrCreateValue(target)

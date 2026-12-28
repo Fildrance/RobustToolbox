@@ -33,6 +33,11 @@ namespace Robust.Shared.ContentPack
     internal interface IModLoaderInternal : IModLoader
     {
         /// <summary>
+        /// Checks if access to a member is allowed by the sandboxing rules.
+        /// </summary>
+        bool IsContentMemberAccessAllowed(MemberInfo member);
+
+        /// <summary>
         ///     Loads all content assemblies from the specified resource directory and filename prefix.
         /// </summary>
         /// <param name="mountPath">The directory in which to look for assemblies.</param>
